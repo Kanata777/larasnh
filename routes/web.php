@@ -10,6 +10,15 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | PETA ROUTE
 |--------------------------------------------------------------------------
+| Halaman awal dan login:
+|   /                 landing page (pilih LARAS TU / BK / Admin)
+|   /login            login umum
+|   /tu/login         login modul Tata Usaha
+|   /bk/login         login modul Bimbingan Konseling
+|   /{role}/login     login per role (guru, operator, guru-bk, ...)
+|
+| Daftar role dan modul ada di LoginController::HALAMAN dan ::MODUL.
+|
 | Setiap role punya satu file di routes/role/ dengan prefix URL dan awalan
 | nama route sendiri:
 |
@@ -22,17 +31,40 @@ use Illuminate\Support\Facades\Route;
 |   Kepala Sekolah         /kepala-sekolah/…   kepala-sekolah.…   role/kepala-sekolah.php
 |   Guru                   /guru/…             guru.…             role/guru.php
 |
-| Mengubah hak akses suatu role = edit file role tersebut saja.
-| Nama route di belakang prefix sengaja sama antar role (siswa.show, dst.),
-| supaya bisa dipanggil dengan RoleRoute::to('siswa.show', $id).
+| Route modul BK ada di routes/bk.php (prefix /bk, nama bk.…).
 */
 
-/* ---------- Publik ---------- */
-Route::get('/', fn () => redirect()->route('login'));
+/* ---------- Landing page (selalu tampil, tanpa redirect ke login) ---------- */
+Route::view('/', 'landing')->name('beranda');
 
+/* ---------- Halaman login (hanya untuk tamu) ---------- */
 Route::middleware('guest')->group(function () {
+
+    // Login umum
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');
     Route::post('/login', [LoginController::class, 'login'])->name('login.process');
+
+    // Login per modul: /tu/login, /bk/login
+    $polaModul = implode('|', array_keys(LoginController::MODUL));
+
+    Route::get('/{modul}/login', [LoginController::class, 'showModulLoginForm'])
+        ->where('modul', $polaModul)
+        ->name('login.modul');
+
+    Route::post('/{modul}/login', [LoginController::class, 'modulLogin'])
+        ->where('modul', $polaModul)
+        ->name('login.modul.process');
+
+    // Login per role: /guru/login, /guru-bk/login, dst.
+    $polaRole = implode('|', array_keys(LoginController::HALAMAN));
+
+    Route::get('/{rolePrefix}/login', [LoginController::class, 'showRoleLoginForm'])
+        ->where('rolePrefix', $polaRole)
+        ->name('login.role');
+
+    Route::post('/{rolePrefix}/login', [LoginController::class, 'roleLogin'])
+        ->where('rolePrefix', $polaRole)
+        ->name('login.role.process');
 });
 
 /* ---------- Wajib login ---------- */
@@ -45,7 +77,7 @@ Route::middleware('auth')->group(function () {
         ->name('dashboard');
 
     // Kompatibilitas: kode lama yang masih memanggil route('tu.dashboard')
-    // (mis. LoginController atau sidebar) diarahkan ke dashboard sesuai role.
+    // diarahkan ke dashboard sesuai role.
     // Hapus setelah semua pemanggilan diganti ke route('dashboard').
     Route::get('/tu/dashboard', fn () => redirect()->route('dashboard'))->name('tu.dashboard');
 

@@ -12,22 +12,27 @@ use Illuminate\Support\Str;
  * Alur (dari PMB sampai lulus):
  *  1. penempatan : siswa pendaftaran ("Belum ditempatkan") -> Kelas 1A-1D          (Guru BK)
  *  2. naik kelas 1->2 dan 2->3                                                    (Staff TU)
- *  3. naik kelas 3->4, wajib difilter laki-laki / perempuan                       (Guru BK)
+ *  3. naik kelas 3->4, difilter laki-laki / perempuan, tujuan DIPILIH guru:       (Guru BK)
+ *       laki-laki  hanya ke kelas 4A atau 4B
+ *       perempuan  hanya ke kelas 4C atau 4D
  *  4. naik kelas 4->5 dan 5->6, lalu kelulusan kelas 6 -> Lulus (alumni)          (Staff TU)
  *
- * Naik kelas: huruf kelas tetap, siswa DIPILIH (semua sekaligus atau satu per satu).
+ * Naik kelas 1->2, 2->3, 4->5, 5->6: huruf kelas tetap, siswa DIPILIH.
  */
 class NaikKelasController extends Controller
 {
-    /** Tingkat yang bisa naik kelas (huruf kelas dipertahankan). */
+    /** Tingkat yang bisa naik kelas. */
     private const TINGKAT_OTOMATIS = [1, 2, 3, 4, 5];
 
     /** Pembagian tugas: tingkat yang dikelola tiap role. */
     private const TINGKAT_GURU_BK  = [3];
     private const TINGKAT_STAFF_TU = [1, 2, 4, 5];
 
-    /** Tingkat yang wajib difilter laki-laki/perempuan. */
+    /** Tingkat yang wajib difilter laki-laki/perempuan dan tujuannya dipilih guru. */
     private const TINGKAT_FILTER_GENDER = 3;
+
+    /** Huruf kelas tujuan (tingkat 4) yang boleh untuk tiap jenis kelamin. */
+    private const TUJUAN_HURUF_GENDER = ['L' => ['A', 'B'], 'P' => ['C', 'D']];
 
     /** Nama tabel dipakai apa adanya (dulu 'laras_nh.' + tabel, saat masih dua database). */
     private function t(string $tabel): string
@@ -113,6 +118,25 @@ class NaikKelasController extends Controller
             ->where('status', 'aktif')
             ->orderBy('nama_kelas')
             ->get();
+    }
+
+    /** Huruf terakhir nama kelas, mis. "4A" -> "A". */
+    private function hurufKelas(string $nama): string
+    {
+        return strtoupper(substr(trim($nama), -1));
+    }
+
+    /**
+     * Kelas tujuan yang boleh dipilih untuk jenis kelamin tertentu
+     * (laki-laki: huruf A/B, perempuan: huruf C/D).
+     */
+    private function kelasTujuanGender(int $tahun, int $tingkat, ?string $jk)
+    {
+        $huruf = self::TUJUAN_HURUF_GENDER[$jk] ?? [];
+
+        return $this->kelasTingkat($tahun, $tingkat + 1)
+            ->filter(fn ($k) => in_array($this->hurufKelas($k->nama_kelas), $huruf, true))
+            ->values();
     }
 
     /** Catat ke pindah_kelas. $baris: array of [siswa_id, asal, tujuan] */
@@ -298,29 +322,45 @@ class NaikKelasController extends Controller
     }
 
     // ------------------------------------------------------------------
-    // 2. NAIK KELAS: tingkat 1->2, 2->3, 3->4, 4->5, 5->6 (huruf kelas sama, siswa dipilih)
+    // 2. NAIK KELAS: tingkat 1->2, 2->3, 3->4, 4->5, 5->6
+    //    Tingkat 3->4: tujuan dipilih guru (L: 4A/4B, P: 4C/4D).
+    //    Tingkat lain: huruf kelas sama, siswa dipilih.
     // ------------------------------------------------------------------
 
     private function barisOtomatis(int $tahunAsal, int $tahunTujuan, int $tingkat)
     {
-        return DB::table($this->t('riwayat_kelas') . ' as rk')
+        $q = DB::table($this->t('riwayat_kelas') . ' as rk')
             ->join($this->t('kelas') . ' as ka', 'ka.id', '=', 'rk.kelas_id')
-            ->join($this->t('siswa') . ' as s', 's.id', '=', 'rk.siswa_id')
-            ->leftJoin($this->t('kelas') . ' as kt', function ($j) use ($tahunTujuan, $tingkat) {
+            ->join($this->t('siswa') . ' as s', 's.id', '=', 'rk.siswa_id');
+
+        if ($tingkat === self::TINGKAT_FILTER_GENDER) {
+            // Tujuan dipilih guru saat proses, bukan dicocokkan otomatis menurut huruf kelas.
+            $tujuan = [
+                DB::raw('NULL as tujuan_id'),
+                DB::raw('NULL as tujuan_nama'),
+                DB::raw('NULL as tujuan_tahun'),
+            ];
+        } else {
+            $q->leftJoin($this->t('kelas') . ' as kt', function ($j) use ($tahunTujuan, $tingkat) {
                 $j->where('kt.tahun_pelajaran_id', $tahunTujuan)
                   ->where('kt.tingkat', $tingkat + 1)
                   ->where('kt.status', 'aktif')
                   ->whereRaw('RIGHT(kt.nama_kelas, 1) = RIGHT(ka.nama_kelas, 1)');
-            })
+            });
+            $tujuan = ['kt.id as tujuan_id', 'kt.nama_kelas as tujuan_nama', 'kt.tahun_pelajaran_id as tujuan_tahun'];
+        }
+
+        return $q
             ->where('rk.status', 'Aktif')
             ->where('ka.tingkat', $tingkat)
             ->where('ka.tahun_pelajaran_id', $tahunAsal)
             ->where('s.status_siswa', 'Aktif')
             ->whereNull('s.deleted_at')
-            ->select('rk.id as riwayat_id', 'rk.siswa_id',
-                     's.nama_lengkap', 's.nis', 's.jenis_kelamin',
-                     'ka.id as asal_id', 'ka.nama_kelas as asal_nama',
-                     'kt.id as tujuan_id', 'kt.nama_kelas as tujuan_nama', 'kt.tahun_pelajaran_id as tujuan_tahun')
+            ->select(array_merge([
+                'rk.id as riwayat_id', 'rk.siswa_id',
+                's.nama_lengkap', 's.nis', 's.jenis_kelamin',
+                'ka.id as asal_id', 'ka.nama_kelas as asal_nama',
+            ], $tujuan))
             ->orderBy('ka.nama_kelas')
             ->orderBy('s.nama_lengkap');
     }
@@ -337,6 +377,11 @@ class NaikKelasController extends Controller
         // Tingkat 3 wajib difilter L/P (default laki-laki)
         $jk = $perluGender ? (in_array($r->query('jk'), ['L', 'P'], true) ? $r->query('jk') : 'L') : null;
 
+        // Pilihan kelas tujuan untuk tingkat 3: laki-laki 4A/4B, perempuan 4C/4D
+        $kelasTujuan = $perluGender
+            ? $this->kelasTujuanGender($tahunTujuan, $tingkat, $jk)
+            : collect();
+
         $semua  = $this->barisOtomatis($tahunAsal, $tahunTujuan, $tingkat)->get();
         $daftarKelas = $semua->unique('asal_id')
             ->map(fn ($b) => (object) ['id' => (int) $b->asal_id, 'nama' => $b->asal_nama])
@@ -346,8 +391,8 @@ class NaikKelasController extends Controller
             ->when($jk, fn ($c) => $c->where('jenis_kelamin', $jk))
             ->when($kelasId > 0, fn ($c) => $c->where('asal_id', $kelasId))
             ->values()
-            ->each(function ($b) {
-                $b->bisa = (bool) $b->tujuan_id;
+            ->each(function ($b) use ($perluGender, $kelasTujuan) {
+                $b->bisa = $perluGender ? $kelasTujuan->isNotEmpty() : (bool) $b->tujuan_id;
             });
 
         return view('bk.naik-kelas.otomatis', [
@@ -359,6 +404,7 @@ class NaikKelasController extends Controller
             'tahunAsal'   => $tahunAsal,
             'tahunTujuan' => $tahunTujuan,
             'daftarKelas' => $daftarKelas,
+            'kelasTujuan' => $kelasTujuan,
             'baris'       => $baris,
             'jumlahL'     => $semua->where('jenis_kelamin', 'L')->count(),
             'jumlahP'     => $semua->where('jenis_kelamin', 'P')->count(),
@@ -369,13 +415,14 @@ class NaikKelasController extends Controller
     {
         $tingkat = $this->tingkatOtomatis($r);
         $data = $r->validate([
-            'tingkat'      => 'required|integer',
-            'tahun_asal'   => 'required|integer',
-            'tahun_tujuan' => 'required|integer',
-            'tanggal'      => 'required|date|before_or_equal:today',
-            'jk'           => 'nullable|in:L,P',
-            'siswa_ids'    => 'required|array|min:1',
-            'siswa_ids.*'  => 'integer',
+            'tingkat'         => 'required|integer',
+            'tahun_asal'      => 'required|integer',
+            'tahun_tujuan'    => 'required|integer',
+            'tanggal'         => 'required|date|before_or_equal:today',
+            'jk'              => 'nullable|in:L,P',
+            'kelas_tujuan_id' => 'nullable|integer',
+            'siswa_ids'       => 'required|array|min:1',
+            'siswa_ids.*'     => 'integer',
         ], [
             'siswa_ids.required' => 'Centang minimal satu siswa yang akan dinaikkan.',
         ]);
@@ -398,6 +445,41 @@ class NaikKelasController extends Controller
         if ($baris->isEmpty()) {
             return back()->withInput()->withErrors(['siswa_ids' => "Siswa yang dipilih tidak ditemukan sebagai siswa aktif kelas {$tingkat}."]);
         }
+
+        // Tingkat 3: tujuan dipilih guru, lalu dicek ulang terhadap jenis kelamin
+        // masing-masing siswa (laki-laki 4A/4B, perempuan 4C/4D), tidak hanya percaya pada form.
+        $tujuanDipilih = null;
+        if ($tingkat === self::TINGKAT_FILTER_GENDER) {
+            if (empty($data['kelas_tujuan_id'])) {
+                return back()->withInput()->withErrors(['kelas_tujuan_id' => "Pilih kelas {$ke} tujuan dulu."]);
+            }
+
+            $tujuanDipilih = DB::table($this->t('kelas'))
+                ->where('id', $data['kelas_tujuan_id'])
+                ->where('tingkat', $ke)
+                ->where('tahun_pelajaran_id', $data['tahun_tujuan'])
+                ->where('status', 'aktif')
+                ->first();
+
+            if (!$tujuanDipilih) {
+                return back()->withInput()->withErrors(['kelas_tujuan_id' => "Kelas tujuan tidak valid untuk tahun pelajaran tujuan."]);
+            }
+
+            $huruf = $this->hurufKelas($tujuanDipilih->nama_kelas);
+            $salah = $baris->filter(fn ($b) => !in_array($huruf, self::TUJUAN_HURUF_GENDER[$b->jenis_kelamin] ?? [], true));
+            if ($salah->isNotEmpty()) {
+                return back()->withInput()->withErrors([
+                    'kelas_tujuan_id' => "Laki-laki hanya bisa ke kelas {$ke}A atau {$ke}B, perempuan hanya ke kelas {$ke}C atau {$ke}D.",
+                ]);
+            }
+
+            $baris->each(function ($b) use ($tujuanDipilih) {
+                $b->tujuan_id    = $tujuanDipilih->id;
+                $b->tujuan_nama  = $tujuanDipilih->nama_kelas;
+                $b->tujuan_tahun = $tujuanDipilih->tahun_pelajaran_id;
+            });
+        }
+
         if ($baris->whereNull('tujuan_id')->isNotEmpty()) {
             return back()->withInput()->withErrors(['siswa_ids' => "Ada siswa yang kelas {$ke}-nya belum tersedia di tahun pelajaran tujuan. Buat kelasnya dulu di Master Data."]);
         }
@@ -416,12 +498,16 @@ class NaikKelasController extends Controller
             $this->catat($batch, 'naik_auto', $log, $data['tanggal'], "Naik kelas {$tingkat} ke {$ke}");
         });
 
+        $pesan = $tujuanDipilih
+            ? $baris->count() . " siswa kelas {$tingkat} naik ke {$tujuanDipilih->nama_kelas}."
+            : $baris->count() . " siswa kelas {$tingkat} naik ke kelas {$ke}.";
+
         return redirect()->route('bk.naik-kelas.otomatis', array_filter([
             'tingkat'      => $tingkat,
             'tahun_asal'   => $data['tahun_asal'],
             'tahun_tujuan' => $data['tahun_tujuan'],
             'jk'           => $jk,
-        ]))->with('sukses', $baris->count() . " siswa kelas {$tingkat} naik ke kelas {$ke}. Siswa yang tidak dicentang tetap di kelasnya.");
+        ]))->with('sukses', $pesan . ' Siswa yang tidak dicentang tetap di kelasnya.');
     }
 
     // ------------------------------------------------------------------

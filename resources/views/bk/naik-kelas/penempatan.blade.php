@@ -16,6 +16,16 @@
     .btn-P:hover{background:#fbcfe8}
     .ringkas{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
     .ringkas .badge{font-size:12px;padding:5px 12px}
+
+    /* Pencarian */
+    .cari-wrap{position:relative;flex:1 1 260px;max-width:380px}
+    .cari-wrap input{width:100%;padding:9px 34px 9px 12px;border:1px solid #d1d5db;border-radius:10px;font:inherit;background:#fff}
+    .cari-wrap input:focus{outline:2px solid #3b82f6;outline-offset:1px;border-color:#3b82f6}
+    .cari-hapus{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:26px;height:26px;border:0;border-radius:50%;
+        background:#e5e7eb;color:#374151;font-size:16px;line-height:1;cursor:pointer}
+    .cari-hapus:hover{background:#d1d5db}
+    .cari-hapus[hidden]{display:none}
+    tr[hidden]{display:none}
 </style>
 @endpush
 
@@ -44,6 +54,14 @@
             </div>
         </div>
 
+        <div class="ringkas">
+            <div class="cari-wrap">
+                <input type="search" id="cari" placeholder="Cari nama atau NIS siswa" autocomplete="off" aria-label="Cari siswa">
+                <button type="button" class="cari-hapus" id="cari-hapus" aria-label="Hapus pencarian" hidden>&times;</button>
+            </div>
+            <span class="muted" id="info-cari" aria-live="polite"></span>
+        </div>
+
         @if($daftarSiswa->isNotEmpty())
             <div class="ringkas">
                 <span class="badge badge-L">♂ Laki-laki: {{ $daftarSiswa->where('jenis_kelamin', 'L')->count() }}</span>
@@ -69,7 +87,7 @@
                 </thead>
                 <tbody>
                 @forelse($daftarSiswa as $s)
-                    <tr class="baris-{{ $s->jenis_kelamin }}">
+                    <tr class="baris-{{ $s->jenis_kelamin }}" data-cari="{{ mb_strtolower($s->nama_lengkap.' '.($s->nis ?? '')) }}">
                         <td><input type="checkbox" class="cek-siswa" name="siswa_ids[]" value="{{ $s->id }}"
                             data-jk="{{ $s->jenis_kelamin }}"
                             aria-label="Pilih {{ $s->nama_lengkap }}"
@@ -85,6 +103,7 @@
                 @empty
                     <tr><td colspan="4" class="empty">Tidak ada siswa yang belum ditempatkan.</td></tr>
                 @endforelse
+                    <tr id="tidak-ketemu" hidden><td colspan="4" class="empty">Tidak ada siswa yang cocok dengan pencarian.</td></tr>
                 </tbody>
             </table>
         </div>
@@ -125,17 +144,28 @@
     var form = document.getElementById('form-tempat');
     var semua = document.getElementById('pilih-semua');
     var jml = document.getElementById('jml-dipilih');
+    var cari = document.getElementById('cari');
+    var cariHapus = document.getElementById('cari-hapus');
+    var info = document.getElementById('info-cari');
+    var tidakKetemu = document.getElementById('tidak-ketemu');
+    var baris = Array.prototype.slice.call(document.querySelectorAll('tbody tr[data-cari]'));
+
     var cek = function () { return Array.prototype.slice.call(document.querySelectorAll('.cek-siswa')); };
     var dipilih = function () { return cek().filter(function (c) { return c.checked; }); };
+    // Baris yang sedang tampil (tidak tersaring pencarian)
+    var terlihat = function () { return cek().filter(function (c) { return !c.closest('tr').hidden; }); };
 
     var hitung = function () {
         var n = dipilih().length;
+        var lihat = terlihat();
         if (jml) jml.textContent = n;
-        if (semua) semua.checked = n > 0 && n === cek().length;
+        if (semua) semua.checked = lihat.length > 0 && lihat.every(function (c) { return c.checked; });
     };
-    // Atur centang semua kotak; jk = 'L' / 'P' hanya menyalakan jenis itu (yang lain dimatikan)
+
+    // Atur centang pada baris yang tampil; jk = 'L' / 'P' hanya menyalakan jenis itu
+    // (yang lain di baris tampil dimatikan). Baris yang tersaring tidak disentuh.
     var set = function (v, jk) {
-        cek().forEach(function (c) {
+        terlihat().forEach(function (c) {
             c.checked = jk ? (v && c.getAttribute('data-jk') === jk) : v;
         });
         hitung();
@@ -145,11 +175,39 @@
         if (el) el.addEventListener('click', fn);
     };
 
+    // ===== Pencarian nama / NIS =====
+    var saring = function () {
+        if (!cari) return;
+        var kata = cari.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+        var tampil = 0;
+        baris.forEach(function (tr) {
+            var teks = tr.getAttribute('data-cari');
+            var cocok = kata.every(function (k) { return teks.indexOf(k) !== -1; });
+            tr.hidden = !cocok;
+            if (cocok) tampil++;
+        });
+        if (tidakKetemu) tidakKetemu.hidden = tampil > 0 || baris.length === 0;
+        if (cariHapus) cariHapus.hidden = cari.value === '';
+        if (info) info.textContent = (kata.length && baris.length) ? ('Menampilkan ' + tampil + ' dari ' + baris.length + ' siswa') : '';
+        hitung();
+    };
+
+    if (cari) {
+        cari.addEventListener('input', saring);
+        cari.addEventListener('keydown', function (e) {
+            // Enter di kolom cari jangan mengirim form
+            if (e.key === 'Enter') { e.preventDefault(); }
+            if (e.key === 'Escape') { cari.value = ''; saring(); }
+        });
+    }
+    if (cariHapus) cariHapus.addEventListener('click', function () { cari.value = ''; saring(); cari.focus(); });
+
     if (semua) semua.addEventListener('change', function () { set(semua.checked); });
     klik('btn-semua', function () { set(true); });
     klik('btn-semua-L', function () { set(true, 'L'); });
     klik('btn-semua-P', function () { set(true, 'P'); });
-    klik('btn-kosong', function () { set(false); });
+    // Hapus centang membersihkan semua, termasuk yang sedang tersaring
+    klik('btn-kosong', function () { cek().forEach(function (c) { c.checked = false; }); hitung(); });
     cek().forEach(function (c) { c.addEventListener('change', hitung); });
     hitung();
 

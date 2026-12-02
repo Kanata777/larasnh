@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Controllers\Auth\LoginController;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -15,31 +17,38 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
 
-        $middleware->redirectUsersTo(function ($request) {
+        // Pengguna SUDAH login tetapi membuka halaman login: arahkan ke dashboard role-nya
+        $middleware->redirectUsersTo(function (Request $request) {
             $user = $request->user();
 
-            // Jika pengguna belum login
-            if (!$user) {
-                return route('login');
+            if ($user) {
+                foreach (LoginController::HALAMAN as $data) {
+                    if ($data['role'] === $user->role) {
+                        return route($data['tujuan']);
+                    }
+                }
             }
 
-            // Arahkan pengguna berdasarkan role
-            $role = $user->role;
+            abort(403, 'Role akun ini belum memiliki halaman dashboard.');
+        });
 
-            if ($role instanceof \BackedEnum) {
-                $role = $role->value;
+        // Pengguna BELUM login membuka halaman terlindungi:
+        // /guru/...  -> /guru/login
+        // /bk/...    -> /bk/login
+        // /tu/...    -> /tu/login
+        // selain itu -> landing page
+        $middleware->redirectGuestsTo(function (Request $request) {
+            $prefix = $request->segment(1);
+
+            if (array_key_exists($prefix, LoginController::HALAMAN)) {
+                return route('login.role', $prefix);
             }
 
-            return match ($role) {
-                'super_admin' => route('super-admin.dashboard'),
-                'kepala_tu', 'staff_tu' => route('tu.dashboard'),
-                'operator' => route('operator.dashboard'),
-                'kepala_sekolah' => route('kepala-sekolah.dashboard'),
-                'guru' => route('guru.dashboard'),
-                'guru_bk' => route('bk.dashboard'),
-                'kesiswaan', 'wali_kelas' => route('bk.siswa.index'),
-                default => route('login'),
-            };
+            if (array_key_exists($prefix, LoginController::MODUL)) {
+                return route('login.modul', $prefix);
+            }
+
+            return route('beranda');
         });
 
     })

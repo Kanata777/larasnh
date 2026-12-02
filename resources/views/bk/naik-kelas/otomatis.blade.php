@@ -1,7 +1,7 @@
 @extends('bk.layouts.app')
 @section('title', 'Naik Kelas ' . $tingkat . ' → ' . ($tingkat + 1))
 @section('subtitle', $perluGender
-    ? 'Pilih laki-laki atau perempuan, lalu centang siswa yang naik ke kelas ' . ($tingkat + 1) . ' (huruf kelas tetap).'
+    ? 'Pilih laki-laki atau perempuan, centang siswa, lalu pilih kelas tujuannya. Laki-laki ke kelas ' . ($tingkat + 1) . 'A atau ' . ($tingkat + 1) . 'B, perempuan ke kelas ' . ($tingkat + 1) . 'C atau ' . ($tingkat + 1) . 'D.'
     : 'Centang siswa yang naik ke kelas ' . ($tingkat + 1) . ' (huruf kelas tetap): semua sekaligus atau satu per satu.')
 
 @push('styles')
@@ -19,6 +19,7 @@
     .btn-P.aktif{background:#db2777;color:#fff}
     .ringkas{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
     .ringkas .badge{font-size:12px;padding:5px 12px}
+    .galat-field{display:block;margin-top:6px;color:#b91c1c;font-size:13px}
 </style>
 @endpush
 
@@ -29,6 +30,12 @@
 @php
     $qs = ['tingkat' => $tingkat, 'tahun_asal' => $tahunAsal, 'tahun_tujuan' => $tahunTujuan];
     $dipilihKelas = $kelasId ? $daftarKelas->firstWhere('id', $kelasId) : null;
+
+    // Aturan tujuan kelas untuk tingkat 3: laki-laki A/B, perempuan C/D
+    $ke = $tingkat + 1;
+    $namaBoleh = $perluGender
+        ? ($jk === 'L' ? $ke . 'A atau ' . $ke . 'B' : $ke . 'C atau ' . $ke . 'D')
+        : null;
 @endphp
 
 <div class="panel">
@@ -91,7 +98,11 @@
             </div>
         @endif
 
-        @if($baris->contains(fn ($b) => ! $b->tujuan_id))
+        @if($perluGender && $kelasTujuan->isEmpty())
+            <div class="alert alert-error" style="margin-bottom:14px">
+                Kelas {{ $namaBoleh }} belum tersedia di tahun pelajaran tujuan (siswa tidak bisa dicentang). Buat kelasnya dulu di Master Data.
+            </div>
+        @elseif(! $perluGender && $baris->contains(fn ($b) => ! $b->tujuan_id))
             <div class="alert alert-error" style="margin-bottom:14px">
                 Ada kelas {{ $tingkat + 1 }} yang belum tersedia di tahun pelajaran tujuan (tidak bisa dicentang). Buat kelasnya dulu di Master Data.
             </div>
@@ -129,7 +140,9 @@
                         </td>
                         <td>{{ $b->asal_nama }}</td>
                         <td>
-                            @if($b->tujuan_id)
+                            @if($perluGender)
+                                <span class="muted">Dipilih di langkah 3</span>
+                            @elseif($b->tujuan_id)
                                 → {{ $b->tujuan_nama }}
                             @else
                                 <span class="badge badge-red">Kelas tujuan belum ada</span>
@@ -148,12 +161,27 @@
     <div class="panel">
         <div class="panel-head"><div><h3>3. Proses</h3></div></div>
         <div class="form-grid">
+            @if($perluGender)
+            <div class="field">
+                <label for="kelas_tujuan_id">Naikkan ke kelas <span class="req">*</span></label>
+                <select id="kelas_tujuan_id" name="kelas_tujuan_id" required>
+                    <option value="">-- pilih --</option>
+                    @foreach($kelasTujuan as $kt)
+                        <option value="{{ $kt->id }}" @selected((int) old('kelas_tujuan_id') === (int) $kt->id)>{{ $kt->nama_kelas }}</option>
+                    @endforeach
+                </select>
+                <small>{{ $jk === 'L' ? 'Laki-laki' : 'Perempuan' }} hanya bisa ke kelas {{ $namaBoleh }}.</small>
+                @error('kelas_tujuan_id')<span class="galat-field">{{ $message }}</span>@enderror
+            </div>
+            @endif
             <div class="field">
                 <label for="tanggal">Tanggal naik kelas <span class="req">*</span></label>
                 <input type="date" id="tanggal" name="tanggal" max="{{ now()->toDateString() }}" value="{{ old('tanggal', now()->toDateString()) }}" required>
             </div>
         </div>
-        <button type="button" class="btn btn-primary" id="btn-naik">Naikkan yang dipilih ke kelas {{ $tingkat + 1 }}</button>
+        <button type="button" class="btn btn-primary" id="btn-naik">
+            {{ $perluGender ? 'Naikkan yang dipilih' : 'Naikkan yang dipilih ke kelas ' . $ke }}
+        </button>
     </div>
     @endif
 </form>
@@ -179,10 +207,18 @@
     hitung();
 
     var btn = document.getElementById('btn-naik');
+    var tujuan = document.getElementById('kelas_tujuan_id');
     if (btn) btn.addEventListener('click', function () {
         var n = cek().filter(function (c) { return c.checked; }).length;
         if (!n) { alert('Centang minimal satu siswa.'); return; }
-        if (!confirm('Naikkan ' + n + ' siswa ke kelas {{ $tingkat + 1 }}? Siswa yang tidak dicentang tetap di kelasnya.')) return;
+
+        var namaTujuan = 'kelas {{ $ke }}';
+        if (tujuan) {
+            if (!tujuan.value) { alert('Pilih kelas tujuan dulu.'); return; }
+            namaTujuan = tujuan.options[tujuan.selectedIndex].text;
+        }
+
+        if (!confirm('Naikkan ' + n + ' siswa ke ' + namaTujuan + '? Siswa yang tidak dicentang tetap di kelasnya.')) return;
         form.submit();
     });
 })();

@@ -14,11 +14,11 @@ class User extends Authenticatable
     protected $table = 'users';
 
     protected $fillable = [
-        'name',
+        'nama',
         'email',
         'password',
         'role',
-        'status',
+        'aktif',
         'last_login_at',
         'no_hp',
         'wali_kelas_sekolah_id',
@@ -35,8 +35,16 @@ class User extends Authenticatable
             'password' => 'hashed',
             'role' => Role::class,
             'last_login_at' => 'datetime',
-            'status' => 'string',
+            'aktif' => 'boolean',
         ];
+    }
+
+    /**
+     * Agar kode lama yang memakai $user->name tetap berfungsi.
+     */
+    public function getNameAttribute(): ?string
+    {
+        return $this->attributes['nama'] ?? null;
     }
 
     /**
@@ -52,7 +60,7 @@ class User extends Authenticatable
      */
     public function isActive(): bool
     {
-        return $this->status === 'aktif';
+        return (bool) $this->aktif;
     }
 
     /**
