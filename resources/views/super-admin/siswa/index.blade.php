@@ -5,6 +5,9 @@
     $to = fn(string $nama, $param = []) => \App\Support\RoleRoute::to($nama, $param);
     $ada = fn(string $nama) => \App\Support\RoleRoute::has($nama);
     $ubahStatus = $ubahStatus ?? false;
+    $nisnInternal = $nisnInternal ?? [];          // [nisn => index], dari API pegawai SD
+    $asalTerpilih = $asalTerpilih ?? request('asal');
+    $isInternal = fn($s) => $s->nisn && isset($nisnInternal[trim($s->nisn)]);
 @endphp
 
 @section('title', 'Daftar Siswa')
@@ -16,7 +19,10 @@
         <div class="panel-head">
             <div>
                 <h3>Data Siswa</h3>
-                <p>{{ number_format($siswa->total(), 0, ',', '.') }} siswa ditemukan.</p>
+                <p>
+                    {{ number_format($siswa->total(), 0, ',', '.') }} siswa ditemukan.
+                    <span class="muted"><span class="bintang-internal">★</span> = siswa internal (dari SD internal)</span>
+                </p>
             </div>
             <div class="btn-row">
                 @if($ada('siswa.terhapus'))
@@ -29,18 +35,10 @@
                     <a href="{{ $to('siswa.create') }}" class="btn btn-primary">+ Tambah Siswa</a>
                 @endif
             </div>
-            <div class="btn-row">
-                @if($ada('siswa.import'))
-                    <a href="{{ $to('siswa.import') }}" class="btn btn-light">📥 Import Excel</a>
-                @endif
-                @if($ada('siswa.create'))
-                    <a href="{{ $to('siswa.create') }}" class="btn btn-primary">+ Tambah Siswa</a>
-                @endif
-            </div>
         </div>
 
         <form method="GET" action="{{ $to('siswa.index') }}" id="form-filter"
-            style="display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:10px;margin-bottom:18px;">
+            style="display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr auto;gap:10px;margin-bottom:18px;">
             <input type="search" name="q" value="{{ request('q') }}" placeholder="Cari nama, NIPD, atau NISN"
                 aria-label="Cari siswa">
 
@@ -68,9 +66,15 @@
                 @endforeach
             </select>
 
+            <select name="asal" aria-label="Filter asal siswa">
+                <option value="">Keterangan</option>
+                <option value="internal" {{ $asalTerpilih === 'internal' ? 'selected' : '' }}>★ Internal</option>
+                <option value="eksternal" {{ $asalTerpilih === 'eksternal' ? 'selected' : '' }}>Eksternal</option>
+            </select>
+
             <div class="btn-row">
                 <button type="submit" class="btn btn-primary">Cari</button>
-                @if(request()->hasAny(['q', 'tahun_id', 'kelas_id', 'status']))
+                @if(request()->hasAny(['q', 'tahun_id', 'kelas_id', 'status', 'asal']))
                     <a href="{{ $to('siswa.index') }}" class="btn btn-light">Reset</a>
                 @endif
             </div>
@@ -99,7 +103,13 @@
                         <tr>
                             <td>{{ $siswa->firstItem() + $i }}</td>
                             <td>{{ $s->nis }}<br><span class="muted">{{ $s->nisn ?: '-' }}</span></td>
-                            <td><strong>{{ $s->nama_lengkap }}</strong></td>
+                            <td>
+                                <strong>{{ $s->nama_lengkap }}</strong>
+                                @if($isInternal($s))
+                                    <span class="bintang-internal" title="Siswa internal (dari SD internal)"
+                                        aria-label="Siswa internal">★</span>
+                                @endif
+                            </td>
                             <td>{{ $s->jenis_kelamin }}</td>
                             <td>{{ $s->nama_kelas ?? '-' }}</td>
                             <td>{{ $s->asal_sekolah ?: '-' }}</td>
@@ -175,6 +185,13 @@
 
 @push('styles')
     <style>
+        .bintang-internal {
+            color: #e0a100;
+            font-size: 1.05em;
+            margin-left: 4px;
+            cursor: help;
+        }
+
         @media (max-width: 900px) {
             #form-filter {
                 grid-template-columns: 1fr !important;

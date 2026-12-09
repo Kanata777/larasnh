@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Services\SdInternalService;
 use App\Support\RoleAccess;
 use App\Support\RoleRoute;
 use App\Support\RoleView;
@@ -25,9 +26,12 @@ class SiswaController extends Controller
     /** Nama kelas khusus untuk siswa yang belum punya kelas pada suatu tahun pelajaran. */
     private const KELAS_BELUM = 'Belum ditempatkan';
 
+    /** Pilihan filter asal siswa. Internal = lulusan SD internal (data dari API SIM Pegawai). */
+    private const ASAL = ['internal', 'eksternal'];
+
     /* ===================== DAFTAR SISWA ===================== */
 
-    public function index(Request $request)
+    public function index(Request $request, SdInternalService $sd)
     {
         $guru = RoleAccess::hanyaKelasSendiri();
 
@@ -60,6 +64,12 @@ class SiswaController extends Controller
                 ? (int) $kelasFilter
                 : null;
         }
+
+        // Filter asal: internal / eksternal / kosong (semua)
+        $asal = in_array($request->query('asal'), self::ASAL, true) ? $request->query('asal') : null;
+
+        // NISN siswa internal dari API SIM Pegawai (di-cache)
+        $nisnInternal = $sd->nisnInternal();
 
         $query = DB::table('siswa')
             ->leftJoin('riwayat_kelas as rk', function ($join) use ($tahunId) {
@@ -117,6 +127,19 @@ class SiswaController extends Controller
             $query->where('siswa.status_siswa', $status);
         }
 
+        // Filter asal siswa
+        if ($asal === 'internal') {
+            $nisnInternal
+                ? $query->whereIn('siswa.nisn', $nisnInternal)
+                : $query->whereRaw('1 = 0'); // data API kosong: belum ada siswa internal
+        } elseif ($asal === 'eksternal' && $nisnInternal) {
+            $query->where(function ($w) use ($nisnInternal) {
+                $w->whereNull('siswa.nisn')
+                    ->orWhere('siswa.nisn', '')
+                    ->orWhereNotIn('siswa.nisn', $nisnInternal);
+            });
+        }
+
         $siswa = $query->orderBy('siswa.nama_lengkap')->paginate(15)->withQueryString();
 
         return RoleView::make('siswa.index', [
@@ -127,6 +150,8 @@ class SiswaController extends Controller
             'kelasTerpilih' => $kelasFilter,
             'statusOptions' => SiswaData::STATUS,
             'ubahStatus' => RoleAccess::ubahStatusSiswa(),
+            'asalTerpilih' => $asal,
+            'nisnInternal' => array_flip($nisnInternal), // [nisn => index] untuk cek cepat di Blade
         ]);
     }
 

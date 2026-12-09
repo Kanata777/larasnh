@@ -24,6 +24,15 @@ return [
         'unit_id' => (int) env('SIM_PEGAWAI_UNIT_ID', 5),
         'verify_ssl' => env('SIM_PEGAWAI_VERIFY_SSL', true),
         'hanya_wali_kelas' => env('SIM_PEGAWAI_HANYA_WALI_KELAS', false),
+
+        // Header untuk mengirim API key (samakan dengan yang dipakai SIM Pegawai)
+        'key_header' => env('SIM_PEGAWAI_KEY_HEADER', 'X-API-KEY'),
+
+        // Data siswa SD untuk menandai siswa internal
+        'sd_endpoint' => env('SIM_PEGAWAI_SD_ENDPOINT', 'siswa'),
+        'sd_unit_id' => env('SIM_PEGAWAI_SD_UNIT_ID'),
+        'sd_field_nisn' => env('SIM_PEGAWAI_SD_FIELD_NISN', 'nisn'),
+        'sd_cache_menit' => (int) env('SIM_PEGAWAI_SD_CACHE_MENIT', 60),
     ],
 
     'resend' => [
