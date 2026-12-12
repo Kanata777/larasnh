@@ -69,10 +69,9 @@
             </select>
 
             <select name="asal" aria-label="Filter keterangan">
-                <option value="">Keterangan</option>
+                <option value="">Semua keterangan</option>
                 <option value="internal" {{ $asalTerpilih === 'internal' ? 'selected' : '' }}>Internal (anak pegawai)</option>
                 <option value="eksternal" {{ $asalTerpilih === 'eksternal' ? 'selected' : '' }}>Eksternal</option>
-                <option value="data_ortu_kosong" {{ $asalTerpilih === 'data_ortu_kosong' ? 'selected' : '' }}>Data ortu belum lengkap</option>
             </select>
 
             <div class="btn-row">
@@ -125,9 +124,6 @@
                                             ({{ str_replace('_', ' ', $s->pegawai_hubungan ?? '-') }})
                                         </span>
                                     @endif
-                                @elseif(($s->status_orang_tua ?? null) === 'data_ortu_kosong')
-                                    <br>
-                                    <span class="badge badge-gray" title="NIK orang tua / No. KK belum lengkap">Data ortu belum lengkap</span>
                                 @endif
                             </td>
                             <td>{{ $s->jenis_kelamin }}</td>

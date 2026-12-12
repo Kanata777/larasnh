@@ -12,7 +12,7 @@ class CocokkanSiswaPegawai extends Command
                             {--contoh : Tampilkan ringkasan data pegawai dari API lalu berhenti}
                             {--dry-run : Hitung saja, tanpa menyimpan ke database}';
 
-    protected $description = 'Cocokkan NIK orang tua / No. KK siswa dengan pegawai SIM (API) untuk menentukan status internal/eksternal';
+    protected $description = 'Tandai siswa internal (orang tua pegawai, cocok via NIK atau No. KK) atau eksternal';
 
     /** Database tempat tabel asli siswa berada (laras_bk hanya berisi VIEW). */
     private const DB_SUMBER = 'laras_nh';
@@ -103,7 +103,8 @@ class CocokkanSiswaPegawai extends Command
         $this->info('Pegawai: ' . count($pegawai) . ' | NIK valid: ' . count($petaNik) . ' | No. KK valid: ' . count($petaKk));
 
         $dryRun = $this->option('dry-run');
-        $hitung = ['internal' => 0, 'eksternal' => 0, 'data_ortu_kosong' => 0];
+        $hitung = ['internal' => 0, 'eksternal' => 0];
+        $viaKk = 0;
         $now = now();
 
         $select = ["{$db}.siswa.id as id", "{$db}.siswa.no_kk as no_kk_siswa"];
@@ -116,37 +117,32 @@ class CocokkanSiswaPegawai extends Command
             ->whereNull("{$db}.siswa.deleted_at")
             ->select($select)
             ->orderBy("{$db}.siswa.id")
-            ->chunkById(500, function ($rows) use ($petaNik, $petaKk, $kolom, $dryRun, &$hitung, $now, $db) {
+            ->chunkById(500, function ($rows) use ($petaNik, $petaKk, $kolom, $dryRun, &$hitung, &$viaKk, $now, $db) {
                 foreach ($rows as $row) {
-                    $punyaData = false;
                     $cocok = null;
                     $hubungan = null;
 
                     // 1) NIK ayah/ibu
                     foreach ($kolom as $col => $label) {
                         $nik = self::digit($row->$col ?? null);
-                        if (strlen($nik) !== 16) {
-                            continue;
-                        }
-                        $punyaData = true;
-                        if (isset($petaNik[$nik])) {
+                        if (strlen($nik) === 16 && isset($petaNik[$nik])) {
                             $cocok = $petaNik[$nik];
                             $hubungan = $label;
                             break;
                         }
                     }
 
-                    // 2) No. KK siswa = No. KK pegawai
-                    $kk = self::digit($row->no_kk_siswa ?? null);
-                    if (strlen($kk) === 16) {
-                        $punyaData = true;
-                        if (!$cocok && isset($petaKk[$kk])) {
+                    // 2) No. KK siswa = No. KK pegawai (berlaku walau data ortu kosong)
+                    if (!$cocok) {
+                        $kk = self::digit($row->no_kk_siswa ?? null);
+                        if (strlen($kk) === 16 && isset($petaKk[$kk])) {
                             $cocok = $petaKk[$kk];
                             $hubungan = 'satu_kk';
+                            $viaKk++;
                         }
                     }
 
-                    $status = !$punyaData ? 'data_ortu_kosong' : ($cocok ? 'internal' : 'eksternal');
+                    $status = $cocok ? 'internal' : 'eksternal';
                     $hitung[$status]++;
 
                     if (!$dryRun) {
@@ -163,7 +159,7 @@ class CocokkanSiswaPegawai extends Command
 
         $this->info(
             ($dryRun ? '[DRY RUN] ' : '') .
-            "Selesai. Internal: {$hitung['internal']}, Eksternal: {$hitung['eksternal']}, Data ortu kosong: {$hitung['data_ortu_kosong']}"
+            "Selesai. Internal: {$hitung['internal']} (via KK: {$viaKk}), Eksternal: {$hitung['eksternal']}"
         );
 
         return self::SUCCESS;

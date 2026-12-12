@@ -28,10 +28,6 @@ class SiswaController extends Controller
 
     /** Pilihan filter asal siswa. Internal = lulusan SD internal (data dari API SIM Pegawai). */
     private const ASAL = ['internal', 'eksternal'];
-
-    /** Filter status orang tua: hasil pencocokan NIK/No. KK dengan pegawai SIM. */
-    private const ORTU = ['internal', 'eksternal', 'data_ortu_kosong'];
-
     /* ===================== DAFTAR SISWA ===================== */
 
     public function index(Request $request, SdInternalService $sd)
@@ -122,8 +118,13 @@ class SiswaController extends Controller
         }
 
         // Filter keterangan (status orang tua hasil pencocokan dengan pegawai SIM)
-        if ($asal) {
-            $query->where('siswa.status_orang_tua', $asal);
+        if ($asal === 'internal') {
+            $query->where('siswa.status_orang_tua', 'internal');
+        } elseif ($asal === 'eksternal') {
+            $query->where(function ($w) {
+                $w->whereNull('siswa.status_orang_tua')
+                    ->orWhere('siswa.status_orang_tua', '!=', 'internal');
+            });
         }
 
         $siswa = $query->orderBy('siswa.nama_lengkap')->paginate(15)->withQueryString();
