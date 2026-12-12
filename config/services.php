@@ -6,18 +6,13 @@ return [
     |--------------------------------------------------------------------------
     | Third Party Services
     |--------------------------------------------------------------------------
-    |
-    | This file is for storing the credentials for third party services such
-    | as Resend, Postmark, AWS, and more. This file provides the de facto
-    | location for this type of information, allowing packages to have
-    | a conventional file to locate the various service credentials.
-    |
     */
 
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],
 
+    // Dipakai sinkronisasi wali kelas (SimPegawaiService) - jangan dihapus
     'sim_pegawai' => [
         'url' => env('SIM_PEGAWAI_URL'),
         'key' => env('SIM_PEGAWAI_KEY'),
@@ -33,6 +28,15 @@ return [
         'sd_unit_id' => env('SIM_PEGAWAI_SD_UNIT_ID'),
         'sd_field_nisn' => env('SIM_PEGAWAI_SD_FIELD_NISN', 'nisn'),
         'sd_cache_menit' => (int) env('SIM_PEGAWAI_SD_CACHE_MENIT', 60),
+    ],
+
+    // API semua pegawai SIM - dipakai pencocokan siswa (SimKeluargaService)
+    'sim_api' => [
+        'url'        => env('SIM_API_URL'),
+        'key'        => env('SIM_API_KEY'),
+        'auth'       => strtolower((string) env('SIM_API_AUTH', '')),
+        'key_name'   => env('SIM_API_KEY_NAME') ?: 'X-API-KEY',
+        'verify_ssl' => filter_var(env('SIM_API_VERIFY_SSL', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
     'resend' => [

@@ -29,6 +29,9 @@ class SiswaController extends Controller
     /** Pilihan filter asal siswa. Internal = lulusan SD internal (data dari API SIM Pegawai). */
     private const ASAL = ['internal', 'eksternal'];
 
+    /** Filter status orang tua: hasil pencocokan NIK/No. KK dengan pegawai SIM. */
+    private const ORTU = ['internal', 'eksternal', 'data_ortu_kosong'];
+
     /* ===================== DAFTAR SISWA ===================== */
 
     public function index(Request $request, SdInternalService $sd)
@@ -39,14 +42,11 @@ class SiswaController extends Controller
             ->orderByDesc('nama')
             ->get(['id', 'nama', 'status']);
 
-        // Tahun terpilih; jika kosong atau tidak valid, pakai tahun aktif
         $tahunId = (int) $request->query('tahun_id') ?: $this->tahunAktifId();
         if ($tahunId && !$tahunOptions->contains('id', $tahunId)) {
             $tahunId = $this->tahunAktifId();
         }
 
-        // Hanya kelas milik tahun pelajaran yang sedang dipilih.
-        // Guru: hanya kelas yang ia ampu sebagai wali kelas.
         $kelasOptions = DB::table('kelas')
             ->where('tahun_pelajaran_id', $tahunId ?? 0)
             ->when($guru, fn($q) => $q->whereIn('id', RoleAccess::kelasDiampu()))
@@ -54,8 +54,6 @@ class SiswaController extends Controller
             ->orderBy('nama_kelas')
             ->get(['id', 'nama_kelas', 'tahun_pelajaran_id']);
 
-        // Filter kelas: id kelas, "tanpa" (siswa yang belum punya kelas), atau kosong (semua).
-        // Id kelas yang bukan milik tahun terpilih diabaikan.
         $kelasFilter = $request->query('kelas_id');
         if ($kelasFilter === 'tanpa' && !$guru) {
             // tetap 'tanpa'
@@ -65,10 +63,10 @@ class SiswaController extends Controller
                 : null;
         }
 
-        // Filter asal: internal / eksternal / kosong (semua)
+        // Filter keterangan: internal (anak pegawai) / eksternal / data ortu belum lengkap
         $asal = in_array($request->query('asal'), self::ASAL, true) ? $request->query('asal') : null;
 
-        // NISN siswa internal dari API SIM Pegawai (di-cache)
+        // NISN lulusan SD internal, hanya untuk tanda ★ di samping nama
         $nisnInternal = $sd->nisnInternal();
 
         $query = DB::table('siswa')
@@ -85,12 +83,13 @@ class SiswaController extends Controller
                 'siswa.jenis_kelamin',
                 'siswa.asal_sekolah',
                 'siswa.status_siswa',
+                'siswa.status_orang_tua',
+                'siswa.pegawai_nama',
+                'siswa.pegawai_hubungan',
                 'kelas.nama_kelas'
             );
         $query->whereNull('siswa.deleted_at');
 
-        // Siswa yang belum pernah ditempatkan di kelas sungguhan (tahun apa pun).
-        // Kelas khusus "Belum ditempatkan" tidak dihitung sebagai kelas.
         $belumPunyaKelas = fn($q) => $q->select(DB::raw(1))
             ->from('riwayat_kelas as x')
             ->join('kelas as kx', 'kx.id', '=', 'x.kelas_id')
@@ -98,17 +97,12 @@ class SiswaController extends Controller
             ->where('kx.nama_kelas', '!=', self::KELAS_BELUM);
 
         if ($guru) {
-            // Guru: hanya siswa di kelas yang diampunya (tanpa "semua" / "tanpa kelas")
             $query->whereIn('rk.kelas_id', $kelasFilter ? [$kelasFilter] : $kelasOptions->pluck('id')->all());
         } elseif ($kelasFilter === 'tanpa') {
-            // Hanya siswa yang belum punya kelas, supaya mudah dicari dan ditempatkan
             $query->whereNotExists($belumPunyaKelas);
         } elseif ($kelasFilter) {
             $query->where('rk.kelas_id', $kelasFilter);
         } else {
-            // Semua kelas: siswa yang punya kelas di tahun terpilih, ditambah siswa
-            // yang belum punya kelas sama sekali. Siswa yang hanya punya kelas di
-            // tahun lain (mis. 2026 saat melihat 2025) tidak ikut tampil.
             $query->where(function ($w) use ($belumPunyaKelas) {
                 $w->whereNotNull('rk.kelas_id')
                     ->orWhereNotExists($belumPunyaKelas);
@@ -127,17 +121,9 @@ class SiswaController extends Controller
             $query->where('siswa.status_siswa', $status);
         }
 
-        // Filter asal siswa
-        if ($asal === 'internal') {
-            $nisnInternal
-                ? $query->whereIn('siswa.nisn', $nisnInternal)
-                : $query->whereRaw('1 = 0'); // data API kosong: belum ada siswa internal
-        } elseif ($asal === 'eksternal' && $nisnInternal) {
-            $query->where(function ($w) use ($nisnInternal) {
-                $w->whereNull('siswa.nisn')
-                    ->orWhere('siswa.nisn', '')
-                    ->orWhereNotIn('siswa.nisn', $nisnInternal);
-            });
+        // Filter keterangan (status orang tua hasil pencocokan dengan pegawai SIM)
+        if ($asal) {
+            $query->where('siswa.status_orang_tua', $asal);
         }
 
         $siswa = $query->orderBy('siswa.nama_lengkap')->paginate(15)->withQueryString();
@@ -151,7 +137,8 @@ class SiswaController extends Controller
             'statusOptions' => SiswaData::STATUS,
             'ubahStatus' => RoleAccess::ubahStatusSiswa(),
             'asalTerpilih' => $asal,
-            'nisnInternal' => array_flip($nisnInternal), // [nisn => index] untuk cek cepat di Blade
+            'lihatSensitif' => RoleAccess::lihatDataSensitif(),
+            'nisnInternal' => array_flip($nisnInternal), // [nisn => index], untuk tanda ★
         ]);
     }
 

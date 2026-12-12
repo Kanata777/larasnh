@@ -5,6 +5,7 @@
     $to = fn(string $nama, $param = []) => \App\Support\RoleRoute::to($nama, $param);
     $ada = fn(string $nama) => \App\Support\RoleRoute::has($nama);
     $ubahStatus = $ubahStatus ?? false;
+    $lihatSensitif = $lihatSensitif ?? false;
     $nisnInternal = $nisnInternal ?? [];          // [nisn => index], dari API pegawai SD
     $asalTerpilih = $asalTerpilih ?? request('asal');
     $isInternal = fn($s) => $s->nisn && isset($nisnInternal[trim($s->nisn)]);
@@ -21,7 +22,8 @@
                 <h3>Data Siswa</h3>
                 <p>
                     {{ number_format($siswa->total(), 0, ',', '.') }} siswa ditemukan.
-                    <span class="muted"><span class="bintang-internal">★</span> = siswa internal (dari SD internal)</span>
+                    <span class="muted"><span class="bintang-internal">★</span> = lulusan SD internal</span>
+                    <span class="muted"> · <span class="badge badge-green">Anak Pegawai</span> = orang tua pegawai yayasan</span>
                 </p>
             </div>
             <div class="btn-row">
@@ -66,10 +68,11 @@
                 @endforeach
             </select>
 
-            <select name="asal" aria-label="Filter asal siswa">
+            <select name="asal" aria-label="Filter keterangan">
                 <option value="">Keterangan</option>
-                <option value="internal" {{ $asalTerpilih === 'internal' ? 'selected' : '' }}>★ Internal</option>
+                <option value="internal" {{ $asalTerpilih === 'internal' ? 'selected' : '' }}>Internal (anak pegawai)</option>
                 <option value="eksternal" {{ $asalTerpilih === 'eksternal' ? 'selected' : '' }}>Eksternal</option>
+                <option value="data_ortu_kosong" {{ $asalTerpilih === 'data_ortu_kosong' ? 'selected' : '' }}>Data ortu belum lengkap</option>
             </select>
 
             <div class="btn-row">
@@ -106,8 +109,25 @@
                             <td>
                                 <strong>{{ $s->nama_lengkap }}</strong>
                                 @if($isInternal($s))
-                                    <span class="bintang-internal" title="Siswa internal (dari SD internal)"
-                                        aria-label="Siswa internal">★</span>
+                                    <span class="bintang-internal" title="Lulusan SD internal"
+                                        aria-label="Lulusan SD internal">★</span>
+                                @endif
+
+                                @if(($s->status_orang_tua ?? null) === 'internal')
+                                    <br>
+                                    <span class="badge badge-green"
+                                        @if($lihatSensitif) title="Orang tua pegawai: {{ $s->pegawai_nama }}" @endif>
+                                        Anak Pegawai
+                                    </span>
+                                    @if($lihatSensitif)
+                                        <span class="muted" style="font-size:.85em;">
+                                            {{ $s->pegawai_nama }}
+                                            ({{ str_replace('_', ' ', $s->pegawai_hubungan ?? '-') }})
+                                        </span>
+                                    @endif
+                                @elseif(($s->status_orang_tua ?? null) === 'data_ortu_kosong')
+                                    <br>
+                                    <span class="badge badge-gray" title="NIK orang tua / No. KK belum lengkap">Data ortu belum lengkap</span>
                                 @endif
                             </td>
                             <td>{{ $s->jenis_kelamin }}</td>
