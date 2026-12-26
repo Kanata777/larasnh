@@ -76,11 +76,6 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard', fn () => redirect()->route(RoleRoute::prefix() . '.dashboard'))
         ->name('dashboard');
 
-    // Kompatibilitas: kode lama yang masih memanggil route('tu.dashboard')
-    // diarahkan ke dashboard sesuai role.
-    // Hapus setelah semua pemanggilan diganti ke route('dashboard').
-    Route::get('/tu/dashboard', fn () => redirect()->route('dashboard'))->name('tu.dashboard');
-
     // ----- Super Admin -----
     Route::prefix('super-admin')->name('super-admin.')
         ->middleware(RoleMiddleware::untuk(Role::SuperAdmin))

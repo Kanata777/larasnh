@@ -12,9 +12,8 @@ Menu tampil/hilang otomatis mengikuti route yang dimiliki role tersebut
     $urlMaster = $adaMaster ? $url('master-pendukung.index') : '#';
     $onMaster = request()->routeIs($p . '.master-pendukung.*');
 
-    // Tab master: Status Siswa tidak untuk Operator; Referensi hanya untuk role yang boleh mengubahnya
+    // Tab master: Status Siswa tidak untuk Operator
     $tabStatus = $adaMaster && !auth()->user()->hasRole(\App\Enums\Role::Operator);
-    $tabReferensi = $ada('master-pendukung.referensi.store');
 
     // Menu kenaikan kelas untuk Staff TU (route bk.*, diatur di routes/bk.php)
     $menuKelasBk = auth()->user()->hasRole(\App\Enums\Role::StaffTU)
@@ -22,10 +21,17 @@ Menu tampil/hilang otomatis mengikuti route yang dimiliki role tersebut
     $onOtomatis = request()->routeIs('bk.naik-kelas.otomatis');
 @endphp
 
+@php
+    $isSuperAdmin = auth()->user()->hasRole(\App\Enums\Role::SuperAdmin);
+@endphp
+
 <aside class="sidebar">
     <div class="brand">
-        🎓 SISTEM DATA SISWA
-        <small>Administrasi Sekolah Terintegrasi</small>
+        <div class="brand-logo-wrap">
+            <img src="{{ asset('images/logo-gabungan.png') }}" alt="Logo Yayasan dan SDIT Nur Hidayah">
+        </div>
+        <div class="brand-title">{{ $isSuperAdmin ? 'LARAS Admin' : 'LARAS TU' }}</div>
+        <small>{{ $isSuperAdmin ? 'Administrator Sistem' : 'Layanan Tata Usaha Sekolah' }}</small>
     </div>
 
     <div class="nav-title">Menu utama</div>

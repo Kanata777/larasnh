@@ -353,7 +353,7 @@
 
             </div>
 
-            <footer>PUSKOMDATIN{{ date('Y') }}</footer>
+            <footer>PUSKOMDATIN &middot; {{ date('Y') }}</footer>
 
         </section>
 

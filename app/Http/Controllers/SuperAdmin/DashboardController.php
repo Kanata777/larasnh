@@ -5,35 +5,34 @@ namespace App\Http\Controllers\SuperAdmin;
 use App\Http\Controllers\Controller;
 use App\Models\Siswa;
 use App\Models\Kelas;
-use App\Models\RiwayatKelas;
 use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
     public function index()
     {
-        // Ringkasan data siswa
-        $totalSiswa = Siswa::count();
+        // Ringkasan data siswa (1 query agregat, tetap real-time)
+        $sejak = now()->subMonth()->startOfDay();
+        $hariIni = today()->toDateString();
 
-        $siswaAktif = Siswa::where(
-            'status_siswa',
-            'Aktif'
-        )->count();
+        $ringkasanSiswa = Siswa::query()
+            ->selectRaw(
+                "COUNT(*) as total,
+                COALESCE(SUM(CASE WHEN status_siswa = 'Aktif' THEN 1 ELSE 0 END), 0) as aktif,
+                COALESCE(SUM(CASE WHEN DATE(tanggal_masuk) = ? THEN 1 ELSE 0 END), 0) as baru,
+                COALESCE(SUM(CASE WHEN jenis_kelamin = 'L' THEN 1 ELSE 0 END), 0) as laki_laki,
+                COALESCE(SUM(CASE WHEN jenis_kelamin = 'P' THEN 1 ELSE 0 END), 0) as perempuan,
+                COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) as sebulan",
+                [$hariIni, $sejak]
+            )
+            ->first();
 
-        $siswaBaru = Siswa::whereDate(
-            'tanggal_masuk',
-            today()
-        )->count();
-
-        $siswaLakiLaki = Siswa::where(
-            'jenis_kelamin',
-            'L'
-        )->count();
-
-        $siswaPerempuan = Siswa::where(
-            'jenis_kelamin',
-            'P'
-        )->count();
+        $totalSiswa = (int) ($ringkasanSiswa->total ?? 0);
+        $siswaAktif = (int) ($ringkasanSiswa->aktif ?? 0);
+        $siswaBaru = (int) ($ringkasanSiswa->baru ?? 0);
+        $siswaLakiLaki = (int) ($ringkasanSiswa->laki_laki ?? 0);
+        $siswaPerempuan = (int) ($ringkasanSiswa->perempuan ?? 0);
+        $siswaSebulan = (int) ($ringkasanSiswa->sebulan ?? 0);
 
         // Total kelas yang aktif
         $totalKelas = Kelas::where(
@@ -105,10 +104,6 @@ class DashboardController extends Controller
         // ---------------------------------------------------------
         // TAMBAHAN: siswa yang ditambahkan dalam 1 bulan terakhir
         // ---------------------------------------------------------
-        $sejak = now()->subMonth()->startOfDay();
-
-        $siswaSebulan = Siswa::where('created_at', '>=', $sejak)->count();
-
         $siswaSebulanList = Siswa::query()
             ->select(
                 'siswa.id',

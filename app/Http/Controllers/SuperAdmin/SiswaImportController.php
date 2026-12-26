@@ -144,6 +144,9 @@ class SiswaImportController extends Controller
 
     public function preview(Request $request)
     {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+
         $request->validate([
             'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:5120'],
         ], [
@@ -209,6 +212,10 @@ class SiswaImportController extends Controller
 
     public function process(Request $request): RedirectResponse
     {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+        DB::disableQueryLog();
+
         $request->validate([
             'token' => ['required', 'regex:/^[A-Za-z0-9._-]+$/'],
             'header_row' => ['required', 'integer', 'min:0'],
@@ -419,7 +426,17 @@ class SiswaImportController extends Controller
     {
         $path = Storage::path("import-siswa/{$token}");
 
-        return IOFactory::load($path)->getActiveSheet()->toArray(null, true, false, false);
+        $reader = IOFactory::createReaderForFile($path);
+        if (method_exists($reader, 'setReadDataOnly')) {
+            $reader->setReadDataOnly(true);
+        }
+
+        $spreadsheet = $reader->load($path);
+        $rows = $spreadsheet->getActiveSheet()->toArray(null, true, false, false);
+        $spreadsheet->disconnectWorksheets();
+        unset($spreadsheet);
+
+        return $rows;
     }
 
     /**

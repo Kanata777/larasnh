@@ -4,12 +4,27 @@
 <div class="lap-head">
     <div>
         <h2>{{ $judul }}</h2>
-        <p class="lap-muted">{{ $tahunNama ? 'Tahun pelajaran ' . $tahunNama . ' · ' : '' }}{{ count($rows) }} baris</p>
+        <p class="lap-muted">{{ $tahunNama ? 'Tahun pelajaran ' . $tahunNama . ' · ' : '' }}{{ $totalRows ?? count($rows) }} baris</p>
     </div>
     <div class="lap-actions">
         <a class="lap-btn" href="{{ \App\Support\RoleRoute::safe('laporan.index') }}">← Menu laporan</a>
-        <a class="lap-btn" target="_blank" href="{{ request()->fullUrlWithQuery(['cetak' => 1, 'export' => null]) }}">Cetak / PDF</a>
-        <a class="lap-btn lap-btn-primary" href="{{ request()->fullUrlWithQuery(['export' => 1, 'cetak' => null]) }}">Export Excel</a>
+        <button type="button" class="lap-btn"
+            data-preview-type="pdf"
+            data-preview-title="{{ $judul }}"
+            data-preview-url="{{ request()->fullUrlWithQuery(['preview' => 'pdf', 'export' => null, 'cetak' => null, 'page' => null]) }}"
+            data-download-url="{{ request()->fullUrlWithQuery(['export' => 'pdf', 'preview' => null, 'cetak' => null, 'page' => null]) }}">
+            👁️ Preview PDF
+        </button>
+        <button type="button" class="lap-btn"
+            data-preview-type="excel"
+            data-preview-title="{{ $judul }}"
+            data-preview-url="{{ request()->fullUrlWithQuery(['preview' => 'excel', 'export' => null, 'cetak' => null, 'page' => null]) }}"
+            data-download-url="{{ request()->fullUrlWithQuery(['export' => 1, 'preview' => null, 'cetak' => null, 'page' => null]) }}">
+            📊 Preview Excel
+        </button>
+        <a class="lap-btn" style="background:#dc2626;border-color:#dc2626;color:#fff" href="{{ request()->fullUrlWithQuery(['export' => 'pdf', 'preview' => null, 'cetak' => null, 'page' => null]) }}">⬇️ Unduh PDF</a>
+        <a class="lap-btn lap-btn-primary" style="background:#16a34a;border-color:#16a34a;color:#fff" href="{{ request()->fullUrlWithQuery(['export' => 1, 'preview' => null, 'cetak' => null, 'page' => null]) }}">⬇️ Unduh Excel</a>
+        <a class="lap-btn" target="_blank" href="{{ request()->fullUrlWithQuery(['cetak' => 1, 'export' => null, 'preview' => null, 'page' => null]) }}">🖨️ Cetak</a>
     </div>
 </div>
 
@@ -49,4 +64,20 @@
         </tbody>
     </table>
 </div>
+
+@if ($rows instanceof \Illuminate\Pagination\LengthAwarePaginator && $rows->hasPages())
+    <div class="lap-actions" style="justify-content: space-between; margin-top: 12px; align-items: center;">
+        <span class="lap-muted">Halaman {{ $rows->currentPage() }} dari {{ $rows->lastPage() }} ({{ $rows->firstItem() }}–{{ $rows->lastItem() }} dari {{ $rows->total() }} baris)</span>
+        <div style="display: flex; gap: 8px;">
+            @if ($rows->previousPageUrl())
+                <a class="lap-btn" href="{{ $rows->previousPageUrl() }}">← Sebelumnya</a>
+            @endif
+            @if ($rows->nextPageUrl())
+                <a class="lap-btn" href="{{ $rows->nextPageUrl() }}">Berikutnya →</a>
+            @endif
+        </div>
+    </div>
+@endif
+
+@include('super-admin.laporan._preview-modal')
 @endsection

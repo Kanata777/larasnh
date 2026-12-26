@@ -80,14 +80,6 @@
             margin-bottom: 10px;
         }
 
-        .brand {
-            display: block;
-            max-width: 220px;
-            width: 100%;
-            height: auto;
-            margin: 0 auto 6px;
-        }
-
         h1 {
             margin: 6px 0 4px;
             font-size: 28px;
@@ -302,7 +294,7 @@
 
         </div>
 
-        <footer>PUSKOMDATIN{{ date('Y') }}</footer>
+        <footer>PUSKOMDATIN &middot; {{ date('Y') }}</footer>
 
     </main>
 

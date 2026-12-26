@@ -4,20 +4,26 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>@yield('title', 'Laras BK')</title>
+    <title>@yield('title', 'Dashboard') — LARAS BK</title>
 
-    {{-- Gaya dasar di bawah ini DISAMAKAN dengan layout larasnh. Tambahan khusus BK ada di public/css/bk.css --}}
+    @php
+        $isStaffTu = auth()->user()->role->value === 'staff_tu';
+    @endphp
+    {{-- Gaya dasar diselaraskan dengan landing page & layout LARAS. Tambahan khusus BK ada di public/css/bk.css --}}
     <style>
         :root {
-            --navy: #123c70;
-            --blue: #1675ce;
+            --navy: {{ $isStaffTu ? '#0a4d86' : '#8f1b55' }};
+            --navy-dark: {{ $isStaffTu ? '#06355e' : '#64113b' }};
+            --blue: {{ $isStaffTu ? '#0870bd' : '#b4236b' }};
+            --blue-hover: {{ $isStaffTu ? '#06599f' : '#961c58' }};
+            --accent-soft: {{ $isStaffTu ? '#e8f2fb' : '#fbe9f2' }};
             --green: #10b981;
             --orange: #f59e0b;
             --red: #dc2626;
             --text: #1e293b;
             --muted: #64748b;
-            --line: #e5eaf1;
-            --bg: #f1f5f9
+            --line: #e2eaf3;
+            --bg: #edf4fc;
         }
 
         * {
@@ -27,8 +33,9 @@
         }
 
         body {
-            font-family: "Segoe UI", Arial, sans-serif;
-            background: var(--bg);
+            font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+            background: linear-gradient(160deg, #f6faff 0%, #edf4fc 55%, #e1eef9 100%);
+            background-attachment: fixed;
             color: var(--text)
         }
 
@@ -36,124 +43,169 @@
         .sidebar {
             position: fixed;
             inset: 0 auto 0 0;
-            width: 245px;
-            background: var(--navy);
+            width: 252px;
+            background: linear-gradient(180deg, var(--navy) 0%, var(--navy-dark) 100%);
             color: #fff;
-            padding: 24px 16px;
-            overflow-y: auto
+            padding: 20px 16px 24px;
+            overflow-y: auto;
+            box-shadow: 4px 0 24px rgba(15, 35, 66, .12)
         }
 
         .brand {
-            font-size: 18px;
+            padding: 0 0 18px;
+            border-bottom: 1px solid rgba(255, 255, 255, .18);
+            text-align: center
+        }
+
+        .brand-logo-wrap {
+            background: #fff;
+            border-radius: 12px;
+            padding: 8px 12px;
+            margin-bottom: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, .14)
+        }
+
+        .brand-logo-wrap img {
+            display: block;
+            width: 100%;
+            max-height: 44px;
+            object-fit: contain;
+            margin: 0 auto
+        }
+
+        .brand-title {
+            font-size: 16px;
             font-weight: 700;
-            padding: 8px 10px 22px;
-            border-bottom: 1px solid #ffffff30
+            letter-spacing: .02em;
+            color: #fff
         }
 
         .brand small {
             display: block;
             font-size: 11px;
             font-weight: 400;
-            margin-top: 6px;
-            color: #cbdff7
+            margin-top: 3px;
+            color: rgba(255, 255, 255, .78)
         }
 
         .nav-title {
-            font-size: 11px;
-            color: #a9c4e6;
-            margin: 24px 10px 8px;
+            font-size: 10.5px;
+            color: rgba(255, 255, 255, .62);
+            margin: 20px 10px 7px;
             text-transform: uppercase;
-            letter-spacing: .04em
+            letter-spacing: .06em;
+            font-weight: 600
         }
 
         .nav-link {
             display: block;
             text-decoration: none;
-            color: #e4efff;
-            padding: 11px 12px;
-            border-radius: 8px;
-            margin-bottom: 4px;
-            font-size: 13px
+            color: rgba(255, 255, 255, .88);
+            padding: 10px 12px;
+            border-radius: 9px;
+            margin-bottom: 3px;
+            font-size: 13px;
+            transition: background .15s ease, color .15s ease
         }
 
         .nav-link:hover,
         .nav-link.active {
-            background: #2462a5;
+            background: rgba(255, 255, 255, .16);
             color: #fff
         }
 
         .nav-link.active {
-            box-shadow: inset 3px 0 0 #8cc8ff;
+            box-shadow: inset 3px 0 0 #fff;
             font-weight: 600
         }
 
         /* Layout */
         .main {
-            margin-left: 245px;
+            margin-left: 252px;
             min-height: 100vh
         }
 
         .topbar {
-            background: #fff;
-            padding: 18px 30px;
+            background: rgba(255, 255, 255, .94);
+            backdrop-filter: blur(8px);
+            padding: 16px 30px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 15px;
-            border-bottom: 1px solid #e2e8f0
+            border-top: 3px solid var(--blue);
+            border-bottom: 1px solid var(--line);
+            box-shadow: 0 2px 10px rgba(23, 70, 120, .04)
         }
 
         .topbar h2 {
-            font-size: 21px
+            font-size: 20px;
+            color: #0f172a
         }
 
         .topbar p {
             color: var(--muted);
-            font-size: 12px;
-            margin-top: 5px
+            font-size: 12.5px;
+            margin-top: 3px
         }
 
         .user-box {
             display: flex;
             align-items: center;
-            gap: 12px;
-            font-size: 13px
+            gap: 10px;
+            font-size: 13px;
+            flex-wrap: wrap
+        }
+
+        .role-pill {
+            display: inline-block;
+            padding: 4px 11px;
+            border-radius: 999px;
+            font-size: 11.5px;
+            font-weight: 600;
+            background: var(--accent-soft);
+            color: var(--blue)
         }
 
         .logout {
             background: #fee2e2;
             color: #b91c1c;
-            border: none;
-            padding: 9px 16px;
+            border: 1px solid #fecaca;
+            padding: 8px 15px;
             border-radius: 8px;
             cursor: pointer;
-            font-weight: 700
+            font-weight: 700;
+            font-size: 12.5px
+        }
+
+        .logout:hover {
+            background: #fecaca
         }
 
         .content {
-            padding: 28px;
+            padding: 26px 28px;
             max-width: 1280px
         }
 
         /* Alerts */
         .alert {
             padding: 12px 14px;
-            border-radius: 8px;
+            border-radius: 10px;
             font-size: 13px;
             margin-bottom: 18px;
             line-height: 1.6
         }
 
         .alert-success {
-            background: #ecfdf5;
-            color: #065f46;
-            border: 1px solid #a7f3d0
+            background: #eafaf0;
+            color: #17633c;
+            border: 1px solid #c9efd8
         }
 
         .alert-error {
-            background: #fef2f2;
-            color: #991b1b;
-            border: 1px solid #fecaca
+            background: #fff0f0;
+            color: #a32020;
+            border: 1px solid #ffd6d6
         }
 
         .alert-error ul {
@@ -164,10 +216,11 @@
         .panel {
             background: #fff;
             border: 1px solid var(--line);
-            border-radius: 12px;
+            border-radius: 16px;
             padding: 22px;
             min-width: 0;
-            margin-bottom: 18px
+            margin-bottom: 18px;
+            box-shadow: 0 8px 24px rgba(23, 70, 120, .06)
         }
 
         .panel-head {
@@ -285,16 +338,16 @@
         }
 
         .btn-primary:hover {
-            background: #125fa9
+            background: var(--blue-hover)
         }
 
         .btn-light {
-            background: #eef3f9;
+            background: var(--accent-soft);
             color: var(--navy)
         }
 
         .btn-light:hover {
-            background: #dfe8f3
+            filter: brightness(.95)
         }
 
         .btn-danger {
@@ -505,7 +558,7 @@
 
             <div class="user-box">
                 <span>👤 {{ auth()->user()->name }}</span>
-                <span class="badge badge-blue">{{ auth()->user()->role->label() }}</span>
+                <span class="role-pill">{{ auth()->user()->role->label() }}</span>
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
                     <button type="submit" class="logout">Logout</button>
@@ -537,7 +590,7 @@
 
             @yield('content')
 
-            <div class="footer">Sistem Bimbingan Konseling &copy; {{ date('Y') }}</div>
+            <div class="footer">LARAS BK — Bimbingan Konseling · PUSKOMDATIN &copy; {{ date('Y') }}</div>
 
         </section>
     </main>

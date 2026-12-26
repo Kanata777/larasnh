@@ -20,10 +20,14 @@
         <div class="panel-head">
             <div>
                 <h3>Data Siswa</h3>
-                <p>
-                    {{ number_format($siswa->total(), 0, ',', '.') }} siswa ditemukan.
-                    <span class="muted"><span class="bintang-internal">★</span> = lulusan SD internal</span>
-                    <span class="muted"> · <span class="badge badge-green">Anak Pegawai</span> = orang tua pegawai yayasan</span>
+                <p style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                    <span><strong>{{ number_format($siswa->total(), 0, ',', '.') }}</strong> siswa ditemukan</span>
+                    <span class="muted">&middot;</span>
+                    <span class="muted"><span class="badge badge-green">Anak Pegawai</span> Orang tua merupakan pegawai yayasan</span>
+                    @if(!empty($nisnInternal))
+                        <span class="muted">&middot;</span>
+                        <span class="muted"><span class="bintang-internal">★</span> Lulusan unit internal</span>
+                    @endif
                 </p>
             </div>
             <div class="btn-row">
@@ -108,8 +112,8 @@
                             <td>
                                 <strong>{{ $s->nama_lengkap }}</strong>
                                 @if($isInternal($s))
-                                    <span class="bintang-internal" title="Lulusan SD internal"
-                                        aria-label="Lulusan SD internal">★</span>
+                                    <span class="bintang-internal" title="Lulusan unit internal"
+                                        aria-label="Lulusan unit internal">★</span>
                                 @endif
 
                                 @if(($s->status_orang_tua ?? null) === 'internal')

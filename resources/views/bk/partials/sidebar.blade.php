@@ -39,8 +39,11 @@ Item: [nama rute, label, role yang boleh melihat, pola rute aktif, parameter ops
 
 <aside class="sidebar">
     <div class="brand">
-        🎓 SISTEM DATA SISWA
-        <small>Administrasi Sekolah Terintegrasi</small>
+        <div class="brand-logo-wrap">
+            <img src="{{ asset('images/logo-gabungan.png') }}" alt="Logo Yayasan dan SDIT Nur Hidayah">
+        </div>
+        <div class="brand-title">LARAS BK</div>
+        <small>Bimbingan Konseling Sekolah</small>
     </div>
 
     @foreach($grup as $judul => $menu)

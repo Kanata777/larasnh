@@ -5,12 +5,17 @@ namespace App\Http\Controllers\SuperAdmin;
 use App\Http\Controllers\Controller;
 use App\Models\Siswa;
 use App\Support\SiswaData;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class LaporanController extends Controller
@@ -357,18 +362,63 @@ class LaporanController extends Controller
     {
         abort_unless(in_array($jenis, ['lengkap', 'dapodik'], true), 404);
 
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+        DB::disableQueryLog();
+
         $tahunId = $this->tahunId($r);
+        $tahunNama = $this->tahunNama($tahunId);
+        $format = strtolower((string) $r->query('format', 'excel')) === 'pdf' ? 'pdf' : 'excel';
+        $preview = $r->boolean('preview');
+
         if ($jenis === 'dapodik') {
-            $siswa = $this->siswaQuery($r, $tahunId)->with(['orangTua', 'alamat'])->get();
+            $query = $this->siswaQuery($r, $tahunId)
+                ->leftJoin('orang_tua as ot', 'ot.siswa_id', '=', 'siswa.id')
+                ->leftJoin('alamat_siswa as al', 'al.siswa_id', '=', 'siswa.id')
+                ->addSelect('ot.nama_ayah', 'ot.nama_ibu', 'al.alamat');
 
             // Kolom dasar mengikuti urutan umum template Dapodik; cocokkan dengan template resmi sebelum diunggah.
             $head = ['Nama', 'NIPD', 'JK', 'NISN', 'Tempat Lahir', 'Tanggal Lahir', 'Nama Ayah', 'Nama Ibu', 'Rombel Saat Ini', 'Alamat'];
-            $rows = $siswa->map(fn ($s) => [
+            $mapBaris = fn ($s) => [
                 $s->nama_lengkap, $s->nis, $s->jenis_kelamin, $s->nisn, $s->tempat_lahir,
                 $s->tanggal_lahir ? Carbon::parse($s->tanggal_lahir)->format('d/m/Y') : '',
-                data_get($s, 'orangTua.nama_ayah'), data_get($s, 'orangTua.nama_ibu'),
-                $s->nama_kelas, data_get($s, 'alamat.alamat'),
-            ])->all();
+                $s->nama_ayah, $s->nama_ibu,
+                $s->nama_kelas, $s->alamat,
+            ];
+
+            if ($format === 'pdf') {
+                $rows = [];
+                foreach ($query->cursor() as $s) {
+                    $rows[] = $mapBaris($s);
+                }
+
+                return $this->unduhPdf([
+                    'judul'     => 'Export Format Dapodik',
+                    'slug'      => 'export-dapodik',
+                    'tahunNama' => $tahunNama,
+                    'head'      => $head,
+                    'rows'      => $rows,
+                ], $preview);
+            }
+
+            if ($preview) {
+                return $this->previewExcelQuery(
+                    'Export Format Dapodik',
+                    $tahunNama,
+                    $head,
+                    $query,
+                    $mapBaris,
+                    'Dapodik',
+                    $r->fullUrlWithQuery(['format' => 'excel', 'preview' => null]),
+                    false
+                );
+            }
+
+            $rows = (function () use ($query, $mapBaris) {
+                foreach ($query->cursor() as $s) {
+                    yield $mapBaris($s);
+                }
+            })();
         } else {
             // Semua data: siswa + orang tua + wali + alamat + kontak + bantuan + kelas
             $query = $this->siswaQuery($r, $tahunId)
@@ -385,52 +435,296 @@ class LaporanController extends Controller
                     $tambahan[] = $sumber;
                 }
             }
-            $siswa = $query->addSelect($tambahan)->get();
+            $query->addSelect($tambahan);
 
             $head = array_column(self::EXPORT_LENGKAP, 0);
-            $rows = $siswa->map(fn ($s) => array_map(
+            $mapBaris = fn ($s) => array_map(
                 fn ($kolom) => $this->nilaiExport($s, $kolom),
                 self::EXPORT_LENGKAP
-            ))->all();
+            );
+
+            if ($format === 'pdf') {
+                $siswaList = [];
+                foreach ($query->cursor() as $s) {
+                    $siswaList[] = $s;
+                }
+
+                return $this->unduhPdfLengkap($siswaList, $tahunNama, $preview);
+            }
+
+            if ($preview) {
+                return $this->previewExcelQuery(
+                    'Export Data Lengkap Siswa',
+                    $tahunNama,
+                    $head,
+                    $query,
+                    $mapBaris,
+                    'Data Lengkap',
+                    $r->fullUrlWithQuery(['format' => 'excel', 'preview' => null]),
+                    false
+                );
+            }
+
+            $rows = (function () use ($query, $mapBaris) {
+                foreach ($query->cursor() as $s) {
+                    yield $mapBaris($s);
+                }
+            })();
         }
 
-        return $this->unduh("export-{$jenis}-" . now()->format('Ymd'), $head, $rows);
+        return $this->unduh("export-{$jenis}-" . now()->format('Ymd'), $head, $rows, [
+            'judul'     => $jenis === 'dapodik' ? 'Export Format Dapodik' : 'Export Data Lengkap Siswa',
+            'tahunNama' => $tahunNama,
+            'denganKop' => false,
+        ]);
     }
 
     /* ===================== HELPER ===================== */
 
-    /** Satu tempat untuk menampilkan, mencetak, atau mengunduh laporan. */
+    /** Satu tempat untuk menampilkan, mencetak, preview, atau mengunduh laporan. */
     private function tampil(Request $r, array $d)
     {
-        if ($r->boolean('export')) {
-            return $this->unduh($d['slug'] . '-' . now()->format('Ymd'), $d['head'], $d['rows']);
+        $d['tahunNama'] = $this->tahunNama($d['tahunId']);
+
+        $preview = strtolower((string) $r->query('preview', ''));
+        if ($preview === 'pdf') {
+            return $this->unduhPdf($d, true);
+        }
+        if ($preview === 'excel') {
+            return $this->previewExcel(
+                $d['judul'],
+                $d['tahunNama'],
+                $d['head'],
+                $d['rows'],
+                !empty($d['total']),
+                $d['judul'],
+                $r->fullUrlWithQuery(['export' => 1, 'preview' => null, 'cetak' => null, 'page' => null]),
+                true
+            );
         }
 
-        $d['tahunNama'] = $this->tahunNama($d['tahunId']);
+        $export = strtolower((string) $r->query('export', ''));
+        if ($export === 'pdf') {
+            return $this->unduhPdf($d, false);
+        }
+        if ($r->boolean('export')) {
+            return $this->unduh($d['slug'] . '-' . now()->format('Ymd'), $d['head'], $d['rows'], [
+                'judul'     => $d['judul'],
+                'tahunNama' => $d['tahunNama'],
+                'total'     => !empty($d['total']),
+                'denganKop' => true,
+            ]);
+        }
 
         if ($r->boolean('cetak')) {
             return view('super-admin.laporan.print', $d);
         }
 
+        $totalRows = count($d['rows']);
+        $perPage = 100;
+        if (empty($d['total']) && $totalRows > $perPage) {
+            $page = max(1, (int) $r->query('page', 1));
+            $d['rows'] = new LengthAwarePaginator(
+                array_slice($d['rows'], ($page - 1) * $perPage, $perPage),
+                $totalRows,
+                $perPage,
+                $page,
+                ['path' => $r->url(), 'query' => $r->query()]
+            );
+        }
+
         return view('super-admin.laporan.page', $d + [
+            'totalRows'     => $totalRows,
             'tahunOptions'  => $this->tahunOptions(),
             'kelasOptions'  => $this->kelasOptions($d['tahunId']),
             'statusOptions' => SiswaData::STATUS,
         ]);
     }
 
-    /** Excel (.xlsx) bila PhpSpreadsheet terpasang, jika tidak CSV (pemisah titik koma, cocok untuk Excel Indonesia). */
-    private function unduh(string $nama, array $head, iterable $rows)
+    /** Render PDF laporan tabel (landscape A4) untuk preview inline atau unduh langsung. */
+    private function unduhPdf(array $d, bool $inline = false)
     {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+        DB::disableQueryLog();
+
+        $namaFile = ($d['slug'] ?? 'laporan') . '-' . now()->format('Ymd') . '.pdf';
+        $orientasi = count($d['head']) > 7 ? 'landscape' : 'portrait';
+
+        $pdf = Pdf::loadView('super-admin.laporan.pdf', [
+            'judul'     => $d['judul'],
+            'tahunNama' => $d['tahunNama'] ?? null,
+            'head'      => $d['head'],
+            'rows'      => $d['rows'],
+            'ringkasan' => $d['ringkasan'] ?? null,
+            'total'     => !empty($d['total']),
+            'dicetak'   => now()->format('d/m/Y H:i'),
+        ])->setPaper('a4', $orientasi);
+
+        $isi = $pdf->output();
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        return response($isi, 200, [
+            'Content-Type'        => 'application/pdf',
+            'Content-Disposition' => ($inline ? 'inline' : 'attachment') . '; filename="' . $namaFile . '"',
+            'Content-Length'      => strlen($isi),
+        ]);
+    }
+
+    /** Render PDF terstruktur per kartu siswa untuk Export Data Lengkap (60+ kolom agar terbaca rapi). */
+    private function unduhPdfLengkap(array $siswaList, ?string $tahunNama, bool $inline = false)
+    {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+
+        $namaFile = 'export-lengkap-' . now()->format('Ymd') . '.pdf';
+
+        $pdf = Pdf::loadView('super-admin.laporan.pdf-lengkap', [
+            'judul'     => 'Export Data Lengkap Siswa',
+            'tahunNama' => $tahunNama,
+            'siswaList' => $siswaList,
+            'dicetak'   => now()->format('d/m/Y H:i'),
+        ])->setPaper('a4', 'portrait');
+
+        $isi = $pdf->output();
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        return response($isi, 200, [
+            'Content-Type'        => 'application/pdf',
+            'Content-Disposition' => ($inline ? 'inline' : 'attachment') . '; filename="' . $namaFile . '"',
+            'Content-Length'      => strlen($isi),
+        ]);
+    }
+
+    /** Tampilkan preview spreadsheet ala Excel untuk array baris laporan (maks. 200 baris di pratinjau). */
+    private function previewExcel(
+        string $judul,
+        ?string $tahunNama,
+        array $head,
+        array $rows,
+        bool $hasTotal,
+        string $sheetName,
+        string $downloadUrl,
+        bool $denganKop
+    ) {
+        $batas = 200;
+        $totalRows = count($rows);
+        $tampil = array_slice($rows, 0, $batas);
+
+        return view('super-admin.laporan.preview-excel', [
+            'judul'       => $judul,
+            'tahunNama'   => $tahunNama,
+            'head'        => $head,
+            'rows'        => $tampil,
+            'totalRows'   => $totalRows,
+            'terpotong'   => $totalRows > $batas,
+            'batas'       => $batas,
+            'hasTotal'    => $hasTotal && $totalRows <= $batas,
+            'sheetName'   => mb_substr($sheetName, 0, 31),
+            'downloadUrl' => $downloadUrl,
+            'denganKop'   => $denganKop,
+            'dicetak'     => now()->format('d/m/Y H:i'),
+        ]);
+    }
+
+    /** Tampilkan preview spreadsheet ala Excel langsung dari query (hemat memori, maks. 200 baris di pratinjau). */
+    private function previewExcelQuery(
+        string $judul,
+        ?string $tahunNama,
+        array $head,
+        $query,
+        callable $mapBaris,
+        string $sheetName,
+        string $downloadUrl,
+        bool $denganKop
+    ) {
+        $batas = 200;
+        $totalRows = (clone $query)->count();
+        $tampil = [];
+        foreach ((clone $query)->limit($batas)->cursor() as $s) {
+            $tampil[] = $mapBaris($s);
+        }
+
+        return view('super-admin.laporan.preview-excel', [
+            'judul'       => $judul,
+            'tahunNama'   => $tahunNama,
+            'head'        => $head,
+            'rows'        => $tampil,
+            'totalRows'   => $totalRows,
+            'terpotong'   => $totalRows > $batas,
+            'batas'       => $batas,
+            'hasTotal'    => false,
+            'sheetName'   => mb_substr($sheetName, 0, 31),
+            'downloadUrl' => $downloadUrl,
+            'denganKop'   => $denganKop,
+            'dicetak'     => now()->format('d/m/Y H:i'),
+        ]);
+    }
+
+    /** Excel (.xlsx) bila PhpSpreadsheet terpasang, jika tidak CSV (pemisah titik koma, cocok untuk Excel Indonesia). */
+    private function unduh(string $nama, array $head, iterable $rows, array $opsi = [])
+    {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+        DB::disableQueryLog();
+
         if (class_exists(Spreadsheet::class)) {
             $ss = new Spreadsheet();
             $ws = $ss->getActiveSheet();
-            foreach (array_values($head) as $c => $h) {
-                $ws->setCellValueExplicit([$c + 1, 1], (string) $h, DataType::TYPE_STRING);
-            }
-            $ws->getStyle('A1:' . Coordinate::stringFromColumnIndex(count($head)) . '1')->getFont()->setBold(true);
 
-            $r = 2;
+            $colCount = max(1, count($head));
+            $lastCol = Coordinate::stringFromColumnIndex($colCount);
+            $denganKop = (bool) ($opsi['denganKop'] ?? false);
+            $hasTotal = (bool) ($opsi['total'] ?? false);
+
+            if (!empty($opsi['judul'])) {
+                $sheetTitle = preg_replace('/[\\\\\\/?*\\[\\]:]/', '', (string) $opsi['judul']);
+                $ws->setTitle(mb_substr($sheetTitle ?: 'Laporan', 0, 31));
+            }
+
+            $headerRow = 1;
+            if ($denganKop) {
+                $ws->mergeCells("A1:{$lastCol}1");
+                $ws->setCellValue('A1', strtoupper((string) config('app.name')));
+                $ws->getStyle('A1')->applyFromArray([
+                    'font' => ['bold' => true, 'size' => 13, 'color' => ['rgb' => '1E3A8A']],
+                ]);
+
+                $sub = (string) ($opsi['judul'] ?? 'Laporan');
+                if (!empty($opsi['tahunNama'])) {
+                    $sub .= ' · Tahun Pelajaran ' . $opsi['tahunNama'];
+                }
+                $ws->mergeCells("A2:{$lastCol}2");
+                $ws->setCellValue('A2', $sub);
+                $ws->getStyle('A2')->applyFromArray([
+                    'font' => ['bold' => true, 'size' => 11, 'color' => ['rgb' => '334155']],
+                ]);
+
+                $ws->mergeCells("A3:{$lastCol}3");
+                $ws->setCellValue('A3', 'Diunduh: ' . now()->format('d/m/Y H:i'));
+                $ws->getStyle('A3')->applyFromArray([
+                    'font' => ['italic' => true, 'size' => 9, 'color' => ['rgb' => '64748B']],
+                ]);
+
+                $headerRow = 5;
+            }
+
+            foreach (array_values($head) as $c => $h) {
+                $ws->setCellValueExplicit([$c + 1, $headerRow], (string) $h, DataType::TYPE_STRING);
+            }
+            $ws->getStyle("A{$headerRow}:{$lastCol}{$headerRow}")->applyFromArray([
+                'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 10],
+                'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1E3A8A']],
+                'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
+                'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '1E3A8A']]],
+            ]);
+            $ws->getRowDimension($headerRow)->setRowHeight(22);
+
+            $r = $headerRow + 1;
             foreach ($rows as $row) {
                 foreach (array_values($row) as $c => $v) {
                     // NIS/NISN dan nomor telepon disimpan sebagai teks agar angka 0 di depan tidak hilang.
@@ -440,17 +734,42 @@ class LaporanController extends Controller
                         $ws->setCellValueExplicit([$c + 1, $r], (string) $v, DataType::TYPE_STRING);
                     }
                 }
+                if ($denganKop && ($r - $headerRow) % 2 === 0) {
+                    $ws->getStyle("A{$r}:{$lastCol}{$r}")->getFill()
+                        ->setFillType(Fill::FILL_SOLID)
+                        ->getStartColor()->setRGB('F8FAFC');
+                }
                 $r++;
             }
-            foreach (range(1, count($head)) as $c) {
+
+            $lastDataRow = $r - 1;
+            if ($lastDataRow >= $headerRow + 1) {
+                $ws->getStyle("A" . ($headerRow + 1) . ":{$lastCol}{$lastDataRow}")->applyFromArray([
+                    'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
+                    'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
+                ]);
+
+                if ($hasTotal) {
+                    $ws->getStyle("A{$lastDataRow}:{$lastCol}{$lastDataRow}")->applyFromArray([
+                        'font' => ['bold' => true, 'color' => ['rgb' => '0F172A']],
+                        'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E2E8F0']],
+                    ]);
+                }
+            }
+
+            $ws->freezePane('A' . ($headerRow + 1));
+
+            foreach (range(1, $colCount) as $c) {
                 $ws->getColumnDimensionByColumn($c)->setAutoSize(true);
             }
 
-            return response()->streamDownload(
-                fn () => (new Xlsx($ss))->save('php://output'),
-                "{$nama}.xlsx",
-                ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
-            );
+            return response()->streamDownload(function () use ($ss) {
+                (new Xlsx($ss))->save('php://output');
+                $ss->disconnectWorksheets();
+                unset($ss);
+            }, "{$nama}.xlsx", [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ]);
         }
 
         return response()->streamDownload(function () use ($head, $rows) {

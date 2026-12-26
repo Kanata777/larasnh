@@ -15,7 +15,7 @@
 
 <div class="lap-grid">
     @if($ada('laporan.siswa'))
-    <a class="lap-tile" href="{{ $to('laporan.siswa') }}"><span class="ic">📋</span><b>Daftar Siswa Lengkap</b><small>Filter, pencarian, cetak / export Excel</small></a>
+    <a class="lap-tile" href="{{ $to('laporan.siswa') }}"><span class="ic">📋</span><b>Daftar Siswa Lengkap</b><small>Filter, pencarian, preview &amp; unduh PDF / Excel</small></a>
     @endif
     @if($ada('laporan.per-kelas'))
     <a class="lap-tile" href="{{ $to('laporan.per-kelas') }}"><span class="ic">👥</span><b>Laporan per Kelas</b><small>Jumlah siswa per kelas / rombel</small></a>
@@ -33,7 +33,7 @@
     <a class="lap-tile" href="{{ $to('laporan.dokumen') }}"><span class="ic">🖨️</span><b>Cetak Dokumen</b><small>Daftar hadir, label, surat keterangan</small></a>
     @endif
     @if($ada('laporan.export'))
-    <a class="lap-tile" href="{{ $to('laporan.export') }}"><span class="ic">📤</span><b>Export Data</b><small>Excel untuk kebutuhan lain (Dapodik, dll.)</small></a>
+    <a class="lap-tile" href="{{ $to('laporan.export') }}"><span class="ic">📤</span><b>Export Data</b><small>Preview &amp; unduh Excel / PDF (Dapodik, arsip, dll.)</small></a>
     @endif
 </div>
 @endsection
